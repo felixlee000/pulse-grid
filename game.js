@@ -19,11 +19,26 @@ function tone(freq,d=.08,vol=.05,type='triangle'){
  g.gain.value=vol;g.gain.exponentialRampToValueAtTime(.0001,t+d)
  o.connect(g).connect(audio.destination);o.start();o.stop(t+d)
 }
+const tapSwitch=(()=>{
+ let input=document.createElement('input')
+ if(navigator.vibrate||!('switch' in input)||!navigator.maxTouchPoints)return null
+ input.type='checkbox';input.setAttribute('switch','');input.tabIndex=-1
+ let label=document.createElement('label')
+ label.setAttribute('aria-hidden','true')
+ label.style.cssText='position:fixed;top:0;left:0;opacity:0;pointer-events:none;width:1px;height:1px;overflow:hidden'
+ label.append(input);document.body.append(label)
+ return label
+})()
+let lastTap=-500
 function pulse(k,x=W/2,y=H/2,light=false){
  let strength=cfg[k]/100
  if(!strength)return
  let ms=Math.round(({shot:43,hit:68,cook:light?22:92,blast:235,hurt:140,lock:32})[k]*strength)
- try{navigator.vibrate?.(k=='blast'||k=='hit'?[ms,18,Math.round(ms*.6)]:ms)}catch{}
+ try{
+ if(tapSwitch&&!light&&performance.now()-lastTap>85){
+ lastTap=performance.now();tapSwitch.click()
+ }else navigator.vibrate?.(k=='blast'||k=='hit'?[ms,18,Math.round(ms*.6)]:ms)
+ }catch{}
  if(k!='hurt')effects.push({k,x,y,t:time,strength:strength*(light?.4:1)})
 }
 function spawn(type,x,z){

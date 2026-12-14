@@ -27,7 +27,7 @@ stage.onpointerdown=e=>{
  if(k=='fire'){if(load)lock('reload');else shoot()}
  if(k=='bomb'){
  if(cd){lock(k);a.cancel=true}
- else{charge=0;nextBuzz=time;until=0}
+ else{charge=0;nextBuzz=time+.72;until=0;pulse('cook',x,y);tone(920)}
  }
 }
 stage.onpointermove=e=>{
@@ -86,17 +86,77 @@ onkeydown=e=>{
 onkeyup=e=>{let k=e.key.toLowerCase();delete down[k];if(k=='g'&&charge>=0)toss()}
 onblur=()=>{if(playing&&!paused)openMenu()}
 document.onvisibilitychange=()=>{if(document.hidden&&!paused&&playing)openMenu()}
-let lastMotion=0
-addEventListener('devicemotion',e=>{
+const rad=pi/180
+let lastMotion=0,lastMoving=0,lastSample=0,lastRotation=null,lastAngle=null,lastDisplay=0,source='',motionMessage=''
+function angle(){return (screen.orientation?.angle??window.orientation??0)*rad}
+function motionUI(){
+ if(!$('motion'))return
+ $('motion').textContent=gyro?'关闭陀螺仪':'开启陀螺仪'
+ $('motionInfo').textContent=motionMessage
+}
+function rotateView(dx,dy,name){
+ let now=performance.now()
+ lastSample=now
+ if(source!==name||now-lastDisplay>130){
+ source=name;lastDisplay=now
+ motionMessage=name+'已连接 · 水平 '+(dx/rad).toFixed(2)+'°　垂直 '+(dy/rad).toFixed(2)+'° / 帧'
+ motionUI()
+ }
+ if(paused||document.hidden)return
+ let gain=cfg.gyro/35
+ yaw+=dx*gain;pitch=clamp(pitch+dy*gain,-1.22,1.22)
+}
+function motionData(e){
  let r=e.rotationRate
- if(!gyro||!r||r.beta==null)return
- lastMotion=performance.now()
- if(paused||!playing)return
- let a=(screen.orientation?.angle??window.orientation??0)*pi/180,s=cfg.gyro/35*pi/180*Math.min(50,e.interval||16)/1000
- let u=r.gamma*Math.cos(a)+r.beta*Math.sin(a),v=r.beta*Math.cos(a)-r.gamma*Math.sin(a)
- if(Math.abs(u)>.35)yaw+=u*s
- if(Math.abs(v)>.35)pitch=clamp(pitch+v*s,-1.22,1.22)
-})
+ if(!gyro||!r||![r.beta,r.gamma].every(Number.isFinite))return
+ let now=performance.now(),dt=lastMotion?(now-lastMotion)/1000:0
+ lastMotion=now
+ if(dt<=0||dt>.15)return
+ let a=angle(),u=r.gamma*Math.cos(a)+r.beta*Math.sin(a),v=r.beta*Math.cos(a)-r.gamma*Math.sin(a)
+ if(Math.abs(u)+Math.abs(v)>.18)lastMoving=now
+ else if(source==='方向传感器')return
+ rotateView(Math.abs(u)>.18?u*rad*dt:0,Math.abs(v)>.18?v*rad*dt:0,'陀螺仪')
+}
+function orientationData(e){
+ if(!gyro||![e.beta,e.gamma].every(Number.isFinite))return
+ let a=angle(),q=new T.Quaternion().setFromEuler(new T.Euler(e.beta*rad,(e.alpha||0)*rad,-e.gamma*rad,'YXZ'))
+ q.multiply(new T.Quaternion().setFromAxisAngle(V(1,0,0),-pi/2))
+ q.multiply(new T.Quaternion().setFromAxisAngle(V(0,0,1),-a))
+ let old=lastRotation
+ lastRotation=q
+ if(!old||a!==lastAngle){lastAngle=a;return}
+ if(lastMoving&&performance.now()-lastMoving<350)return
+ let delta=new T.Euler().setFromQuaternion(old.invert().multiply(q),'YXZ')
+ if(Math.abs(delta.y)+Math.abs(delta.x)<.5)rotateView(delta.y,delta.x,'方向传感器')
+}
+function stopMotion(){
+ gyro=false;lastMoving=lastMotion=lastSample=0;lastRotation=null;source=''
+ removeEventListener('devicemotion',motionData)
+ removeEventListener('deviceorientation',orientationData)
+ motionMessage='';motionUI()
+}
+async function enableMotion(){
+ if(gyro)return stopMotion()
+ let btn=$('motion')
+ btn.disabled=true
+ try{
+ if(!window.isSecureContext)throw Error('请用 HTTPS 打开游戏。')
+ let apis=[window.DeviceMotionEvent,window.DeviceOrientationEvent].filter(Boolean)
+ if(!apis.length)throw Error('浏览器未提供运动传感器接口，请在 Safari 中打开。')
+ let api=apis.find(x=>typeof x.requestPermission==='function')
+ if(api&&await api.requestPermission()!=='granted')throw Error('运动与方向权限被拒绝。请在 Safari 中允许本站访问运动与方向后重试。')
+ gyro=true;motionMessage='请转动手机，正在等待传感器数据…'
+ lastSample=performance.now()
+ addEventListener('devicemotion',motionData)
+ addEventListener('deviceorientation',orientationData)
+ }catch(err){motionMessage=err.name==='NotAllowedError'?'授权未完成，请用 Safari 直接打开网页，再点击开启。':err.message}
+ finally{btn.disabled=false;motionUI()}
+}
+setInterval(()=>{
+ if(gyro&&performance.now()-lastSample>3000){
+ source='';motionMessage='暂未收到数据，仍在监听。请用 Safari 直接打开，检查运动与方向权限并转动手机。';motionUI()
+ }
+},1000)
 function percent(a,b){return b?(100*a/b).toFixed(1)+'%':'—'}
 function openMenu(){
  paused=true;resetInput();$('menu').hidden=false
@@ -137,20 +197,12 @@ function panel(t){
  $(k).onclick=()=>{cfg[k]=!cfg[k];save();update()};update()
  }
  $('color').value=cfg.color;$('color').oninput=e=>{cfg.color=e.target.value;save()}
- let btn=$('motion'),label=()=>btn.textContent='陀螺仪'+(gyro?' · 开':' · 关')
- label();btn.onclick=async()=>{
- try{
- if(!gyro){
- if(!window.DeviceMotionEvent||!isSecureContext)throw Error()
- if(DeviceMotionEvent.requestPermission&&await DeviceMotionEvent.requestPermission()!='granted')throw Error()
- lastMotion=0;setTimeout(()=>{if(gyro&&!lastMotion){gyro=false;btn.textContent='未收到传感器数据'}},2200)
- }
- gyro=!gyro;label()
- }catch{btn.textContent='陀螺仪不可用或未授权'}
- }
+ $('motion').parentElement.insertAdjacentHTML('afterend','<p id="motionInfo" class="lit"></p>')
+ $('motion').onclick=enableMotion;motionUI()
  slider('gyro','体感灵敏度');slider('sense','大幅转向');slider('fine','开火微调');slider('assist','吸附力度');slider('size','准心长度',32)
  }else if(t=='vibrate'){
- box.innerHTML='<p>'+(navigator.vibrate?'设备提供震动接口':'浏览器未提供震动，保留视觉提示')+'。浏览器震动作用于整机，以脉冲时长模拟力度，以画面波纹表示位置。设为 0 可关闭对应反馈。</p>'
+ box.innerHTML='<p>'+(navigator.vibrate?'设备提供震动接口，以脉冲时长模拟力度。':tapSwitch?'iOS 轻触反馈（实验）。直接点按时尝试系统开关触感，无法调节真实力度或保证自动连震。滑块控制画面波纹，设为 0 关闭对应反馈。':'浏览器未提供震动，保留视觉提示。')+'</p><button id="testTap">测试反馈</button>'
+ $('testTap').onclick=()=>{pulse('shot');$('testTap').animate([{background:'#21dcb6'},{background:'#14242e'}],350)}
  for(let [k,n] of Object.entries({shot:'开火',hit:'命中',cook:'蓄力与倒计时',blast:'爆炸',hurt:'受伤',lock:'冷却锁定'}))slider(k,n)
  }else{
  box.innerHTML='<nav><button id="manual">拖动布局</button><button id="smart">智能调整</button><button id="default">恢复默认</button></nav><p id="report"></p><canvas id="map"></canvas><nav><button id="png">导出 PNG</button><button id="clear">清空采样</button></nav><p>统计本页最近 3000 次手势。有效落点率为起点位于按钮或视角区的比例，包含冷却点击。智能调整使用每个按键至少 3 次操作的起点中位数，回放估算原按键覆盖率。布局自动保存在本机。</p>'
