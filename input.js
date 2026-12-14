@@ -27,7 +27,7 @@ stage.onpointerdown=e=>{
  if(k=='fire'){if(load)lock('reload');else shoot()}
  if(k=='bomb'){
  if(cd){lock(k);a.cancel=true}
- else{charge=0;nextBuzz=time}
+ else{charge=0;nextBuzz=time;until=0}
  }
 }
 stage.onpointermove=e=>{

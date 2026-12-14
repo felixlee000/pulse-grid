@@ -113,6 +113,10 @@ function pose(){
  gun.position.set(edge,-.305+bob-.22*Math.sin(load/2.5*pi),-.81+kick*.056)
  gun.rotation.set(.065+kick*.125,-.27,-.52*Math.sin(load/2.5*pi))
  hand.position.set(-edge*.88,-.32+.12*(charge>=0)-bob,-.665);hand.rotation.z=-.3
+ if(W<H){
+ gun.scale.setScalar(.72);gun.position.set(edge*1.36,-.41+bob,-.84+kick*.04)
+ hand.scale.setScalar(.78);hand.position.set(-edge*1.12,-.41+.16*(charge>=0)-bob,-.74)
+ }else{gun.scale.setScalar(1);hand.scale.setScalar(1)}
  hand.visible=cd<=0
 }
 function project(v){

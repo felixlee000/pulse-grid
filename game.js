@@ -32,7 +32,7 @@ function spawn(type,x,z){
  enemies.push({m,type,h:5,attack:time+1,flash:0})
 }
 function startScene(){
- spawn(0,-.18,-8);spawn(0,-4.3,-6.7);spawn(1,5,-8.6);spawn(1,-8,-13);spawn(0,10,-15)
+ spawn(0,0,-8);spawn(0,-4.3,-6.7);spawn(1,5.6,-8.6);spawn(1,-3.9,-13);spawn(0,4.6,-13)
 }
 startScene()
 function damage(n){
@@ -75,7 +75,7 @@ function shoot(){
 }
 function path(t,p=pos,angle=yaw,tilt=pitch,c=charge){
  let s=4+Math.min(2.4,c)*4.8
- return p.clone().add(V(-Math.sin(angle)*s*t*Math.cos(tilt),(.35+Math.sin(tilt))*s*t+2*t-4.9*t*t,-Math.cos(angle)*s*t*Math.cos(tilt)))
+ return p.clone().add(V(-.32,-.22,-.6).applyAxisAngle(V(0,1,0),angle)).add(V(-Math.sin(angle)*s*t*Math.cos(tilt),(.35+Math.sin(tilt))*s*t+2*t-4.9*t*t,-Math.cos(angle)*s*t*Math.cos(tilt)))
 }
 function toss(){
  let m=hand.clone();m.remove(m.children[1]);scene.add(m)
@@ -126,9 +126,9 @@ function update(dt){
  m.lookAt(pos.x,m.position.y,pos.z)
  if(e.type)m.position.y=1.85+Math.sin(time*3+m.position.x)*.17
  if(dist>(e.type?10:1.12))m.position.addScaledVector(v.normalize(),dt*(e.type?1:1.05+tier*.19))
- else if(time>=e.attack){
+ if((e.type||dist<=1.12)&&time>=e.attack){
  e.attack=time+1
- if(!e.type)damage(55)
+ if(!e.type)damage(34+tier*4)
  else{
  let b=bullet.clone();b.position.copy(m.position);scene.add(b)
  balls.push({m:b,vel:pos.clone().sub(b.position).normalize().multiplyScalar(6.5),t:0})
@@ -140,7 +140,7 @@ function update(dt){
  let v=b.m.position;b.t+=dt
  if(b.vel){
  v.addScaledVector(b.vel,dt)
- if(v.distanceTo(pos)<.56)damage(32)
+ if(v.distanceTo(pos)<.56)damage(16+tier*3)
  else if(b.t<6)continue
  }else{
  if(!b.landed){
@@ -219,7 +219,7 @@ function draw(){
  for(let i=0;i<10;i++)c.fillText('+',i%2?W-26:9,(H*(i+.6)/10-time*34+4000*H)%H)
  c.restore()
  }
- $('health').value=Math.ceil(hp);$('life').style.width=hp/10+'%'
+ $('health').value=Math.ceil(hp);$('life').style.clipPath='inset(0 '+(100-hp/10)+'% 0 0)'
  $('kills').value=String(kills).padStart(2,'0');$('num').value=ammo;$('num').style.color=ammo<=5?'#ff536d':'white'
  let sec=Math.max(0,Math.ceil(90-time));$('clock').textContent='0'+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
  for(let [k,t,d] of [['reload',load,2.5],['bomb',charge>=0?5-charge:cd,charge>=0?5:4]]){
