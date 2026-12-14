@@ -88,13 +88,31 @@ onblur=()=>{if(playing&&!paused)openMenu()}
 document.onvisibilitychange=()=>{if(document.hidden&&!paused&&playing)openMenu()}
 const rad=pi/180
 let lastMotion=0,lastMoving=0,lastSample=0,lastRotation=null,lastAngle=null,lastDisplay=0,source='',motionMessage=''
-function angle(){return (screen.orientation?.angle??window.orientation??0)*rad}
+function angle(){
+ let deg=screen.orientation?.angle??window.orientation??0
+ if(W>H&&deg%180===0&&navigator.maxTouchPoints&&/iPhone|iPod/.test(navigator.userAgent))deg=window.orientation||90
+ return deg*rad
+}
+function resetBaseline(){
+ lastRotation=null;lastMotion=lastMoving=0;lastAngle=null
+ reticle.x=reticle.y=0
+}
+addEventListener('orientationchange',resetBaseline)
+screen.orientation?.addEventListener?.('change',resetBaseline)
+$('recenter').onclick=()=>{
+ if(editing)return
+ resetBaseline();yaw=0;pitch=-.07
+ say(gyro?'已按当前握姿复位':'视角已复位 · 体感未开启')
+}
 function motionUI(){
  if(!$('motion'))return
  $('motion').textContent=gyro?'关闭陀螺仪':'开启陀螺仪'
  $('motionInfo').textContent=motionMessage
 }
 function rotateView(dx,dy,name){
+ if(cfg.swapAxes)[dx,dy]=[dy,dx]
+ if(cfg.flipX)dx=-dx
+ if(cfg.flipY)dy=-dy
  let now=performance.now()
  lastSample=now
  if(source!==name||now-lastDisplay>130){
@@ -108,13 +126,14 @@ function rotateView(dx,dy,name){
 }
 function motionData(e){
  let r=e.rotationRate
- if(!gyro||!r||![r.beta,r.gamma].every(Number.isFinite))return
+ if(!gyro||!r||lastMoving&&performance.now()-lastMoving<300)return
+ let apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1
+ let [x,y]=apple&&Number.isFinite(r.alpha)?[r.alpha,r.beta]:[r.beta,r.gamma]
+ if(![x,y].every(Number.isFinite))return
  let now=performance.now(),dt=lastMotion?(now-lastMotion)/1000:0
  lastMotion=now
  if(dt<=0||dt>.15)return
- let a=angle(),u=r.gamma*Math.cos(a)+r.beta*Math.sin(a),v=r.beta*Math.cos(a)-r.gamma*Math.sin(a)
- if(Math.abs(u)+Math.abs(v)>.18)lastMoving=now
- else if(source==='方向传感器')return
+ let a=angle(),u=y*Math.cos(a)+x*Math.sin(a),v=x*Math.cos(a)-y*Math.sin(a)
  rotateView(Math.abs(u)>.18?u*rad*dt:0,Math.abs(v)>.18?v*rad*dt:0,'陀螺仪')
 }
 function orientationData(e){
@@ -125,9 +144,9 @@ function orientationData(e){
  let old=lastRotation
  lastRotation=q
  if(!old||a!==lastAngle){lastAngle=a;return}
- if(lastMoving&&performance.now()-lastMoving<350)return
+ lastMoving=performance.now()
  let delta=new T.Euler().setFromQuaternion(old.invert().multiply(q),'YXZ')
- if(Math.abs(delta.y)+Math.abs(delta.x)<.5)rotateView(delta.y,delta.x,'方向传感器')
+ if(Math.abs(delta.y)+Math.abs(delta.x)<.5)rotateView(delta.y,delta.x,'姿态传感器')
 }
 function stopMotion(){
  gyro=false;lastMoving=lastMotion=lastSample=0;lastRotation=null;source=''
@@ -174,7 +193,7 @@ function restart(){
  enemies=[];balls=[];effects=[];pos.set(0,1.55,0);grid.position.set(0,0,0)
  hp=1000;ammo=25;time=yaw=walk=load=cd=kick=shots=hits=kills=nextShot=until=0
  lastDamage=-9;nextWave=5;hitAt=charge=-1;pitch=-.07;end=playing=false
- startScene();resume()
+ resetBaseline();startScene();resume()
 }
 $('restart').onclick=restart
 for(let t of ['controls','vibrate','analysis'])$(t).onclick=()=>panel(t)
@@ -199,6 +218,13 @@ function panel(t){
  $('color').value=cfg.color;$('color').oninput=e=>{cfg.color=e.target.value;save()}
  $('motion').parentElement.insertAdjacentHTML('afterend','<p id="motionInfo" class="lit"></p>')
  $('motion').onclick=enableMotion;motionUI()
+ $('motionInfo').insertAdjacentHTML('afterend','<nav id="axes"></nav>')
+ for(let [key,label] of [['swapAxes','交换横纵轴'],['flipX','水平反向'],['flipY','垂直反向']]){
+ let btn=document.createElement('button')
+ let refresh=()=>{btn.classList.toggle('lit',!!cfg[key]);btn.textContent=label+(cfg[key]?' · 开':' · 关')}
+ btn.onclick=()=>{cfg[key]=!cfg[key];resetBaseline();save();refresh()}
+ $('axes').append(btn);refresh()
+ }
  slider('gyro','体感灵敏度');slider('sense','大幅转向');slider('fine','开火微调');slider('assist','吸附力度');slider('size','准心长度',32)
  }else if(t=='vibrate'){
  box.innerHTML='<p>'+(navigator.vibrate?'设备提供震动接口，以脉冲时长模拟力度。':tapSwitch?'iOS 轻触反馈（实验）。直接点按时尝试系统开关触感，无法调节真实力度或保证自动连震。滑块控制画面波纹，设为 0 关闭对应反馈。':'浏览器未提供震动，保留视觉提示。')+'</p><button id="testTap">测试反馈</button>'
@@ -224,7 +250,7 @@ function smart(){
  cfg.layout[i]=old.map((v,j)=>v+clamp(pts.map(p=>p[j]).sort((a,b)=>a-b)[pts.length>>1]-v,-.06,.06)*.75)
  layout()
  let r=$(k).getBoundingClientRect()
- if(score()<n||[...keys,'gear','full'].some(id=>{
+ if(score()<n||[...keys,'gear','full','recenter'].some(id=>{
  if(id==k)return false
  let b=$(id).getBoundingClientRect()
  return b.left<r.right&&b.right>r.left&&b.top<r.bottom&&b.bottom>r.top

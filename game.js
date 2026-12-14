@@ -69,10 +69,18 @@ function reload(){
  if(load||ammo==25){lock('reload');if(!load)say('弹匣已满');return}
  load=2.5;tone(440,.24)
 }
+let reticle={x:0,y:0}
+function trackAim(dt){
+ let q=cfg.assist?aimTarget():null
+ let scale=q?cfg.assist*.38/(1+2*q.d/Math.hypot(boxW(),boxH())):19
+ let blend=1-Math.exp(-dt*scale)
+ reticle.x=clamp(reticle.x+((q?.x||0)-reticle.x)*blend,-boxW(),boxW())
+ reticle.y=clamp(reticle.y+((q?.y||0)-reticle.y)*blend,-boxH(),boxH())
+}
 function aimTarget(){
  let min=Infinity,target
  for(let e of enemies){
- let {x,y,ok}=project(e.m.position),d=Math.hypot(x,y)
+ let {x,y,ok}=project(e.m.position),d=Math.hypot(x-reticle.x,y-reticle.y)
  if(ok&&Math.abs(x)<boxW()&&Math.abs(y)<boxH()&&d<min){target={x,y,d};min=d}
  }
  return target
@@ -80,7 +88,7 @@ function aimTarget(){
 function shoot(){
  if(load||!ammo)return
  pose();ammo--;shots++;nextShot=time+.12;kick=1;tone(215,.115,.12,'sawtooth');pulse('shot',W*.86,H*.78)
- let ray=new T.Raycaster();ray.setFromCamera({x:0,y:0},cam)
+ let ray=new T.Raycaster();ray.setFromCamera({x:2*reticle.x/W,y:-2*reticle.y/H},cam)
  let obj=ray.intersectObjects(enemies.map(e=>e.m),true)[0]?.object
  if(obj){
  let e=enemies.find(e=>e.m===obj.parent)
@@ -116,11 +124,7 @@ function update(dt){
  yaw+=((down.arrowleft||0)-(down.arrowright||0))*dt*2
  pitch=clamp(pitch+((down.arrowup||0)-(down.arrowdown||0))*dt,-1.22,1.22)
  pose()
- let q=aimTarget()
- if(q&&cfg.assist){
- let f=H/2/Math.tan(cam.fov*pi/360),s=(1-Math.exp(-dt*cfg.assist*.16))*(1-.86*q.d/Math.hypot(boxW(),boxH()))
- yaw-=Math.atan(q.x/f)*s;pitch-=Math.atan(q.y/f)*s;pose()
- }
+ trackAim(dt)
  if((stick('fire')||down[' '])&&time>=nextShot)shoot()
  if(charge>=0){
  charge+=dt
@@ -203,6 +207,7 @@ function draw(){
  for(let k of ['bomb','reload']){let r=$(k).getBoundingClientRect();c.strokeStyle='#ff4560';c.strokeRect(r.x-W/2,r.y-H/2,r.width,r.height)}
  }
  if(cfg.box)corners(0,0,boxW(),boxH(),10,aimTarget()?'#65ffdfbb':'#ffffff62')
+ c.translate(reticle.x,reticle.y)
  let s=cfg.size
  c.shadowColor='#001016';c.shadowBlur=3
  for(let i of [-1,1]){
@@ -247,6 +252,7 @@ let prev=performance.now()
 function frame(now){
  let delta=Math.min(.25,(now-prev)/1000);prev=now
  if(!paused&&playing)while(delta>0&&!paused){let dt=Math.min(delta,.025);update(dt);delta-=dt}
+ if(!paused&&!playing){pose();trackAim(delta)}
  if(!paused||editing)draw()
  requestAnimationFrame(frame)
 }
